@@ -4,6 +4,13 @@ project(argon2 C)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+if (NOT DEFINED WITH_AVX2)
+    set(WITH_AVX2 ON)
+endif()
+if (NOT DEFINED WITH_VAES)
+    set(WITH_VAES ON)
+endif()
+
 include(CheckCSourceCompiles)
 
 set(ARGON2_SOURCES
@@ -26,6 +33,11 @@ if (CMAKE_C_COMPILER_ID MATCHES MSVC)
         target_include_directories(argon2-${FEATURE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib)
         set_target_properties(argon2-${FEATURE} PROPERTIES POSITION_INDEPENDENT_CODE True)
 
+        if ((FEATURE STREQUAL "avx2" AND NOT WITH_AVX2) OR
+            (FEATURE STREQUAL "avx512f" AND (NOT WITH_AVX2 OR NOT WITH_VAES)))
+            return()
+        endif()
+
         target_compile_options(argon2-${FEATURE} PRIVATE ${MSVC_FLAG})
         target_compile_definitions(argon2-${FEATURE} PRIVATE ${DEF})
     endfunction()
@@ -41,6 +53,12 @@ elseif (NOT XMRIG_ARM AND NOT XMRIG_RISCV AND CMAKE_SIZEOF_VOID_P EQUAL 8)
         target_include_directories(argon2-${FEATURE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../)
         target_include_directories(argon2-${FEATURE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib)
         set_target_properties(argon2-${FEATURE} PROPERTIES POSITION_INDEPENDENT_CODE True)
+
+        set(HAS_FEATURE FALSE)
+        if ((FEATURE STREQUAL "avx2" AND NOT WITH_AVX2) OR
+            (FEATURE STREQUAL "avx512f" AND (NOT WITH_AVX2 OR NOT WITH_VAES)))
+            return()
+        endif()
 
         message("-- argon2: detecting feature '${FEATURE}'...")
         file(READ arch/x86_64/src/test-feature-${FEATURE}.c SOURCE_CODE)
