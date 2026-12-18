@@ -117,9 +117,8 @@ bool ocl_generic_cn_generator(const OclDevice &device, const Algorithm &algorith
 
     const uint32_t threadCount = (device.vendorId() == OCL_VENDOR_AMD && (device.globalMemSize() - intensity * 2 * algorithm.l3()) > 128 * oneMiB) ? 2 : 1;
     const uint32_t worksize    = 8;
-    const OclThread thread(device.index(), intensity, worksize, getStridedIndex(device, algorithm), 2, threadCount, 8);
 
-    threads.add(thread);
+    threads.add(OclThread(device.index(), intensity, worksize, getStridedIndex(device, algorithm), 2, threadCount, 8));
 
     return true;
 }

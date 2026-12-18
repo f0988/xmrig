@@ -126,9 +126,8 @@ bool ocl_generic_rx_generator(const OclDevice &device, const Algorithm &algorith
 
     const uint32_t worksize  = 8;
     const uint32_t bfactor   = device.vendorId() == OCL_VENDOR_AMD ? 6 : 4;
-    const OclThread thread(device.index(), intensity, worksize, device.vendorId() == OCL_VENDOR_AMD ? 2 : 1, gcnAsm, datasetHost, bfactor);
 
-    threads.add(thread);
+    threads.add(OclThread(device.index(), intensity, worksize, device.vendorId() == OCL_VENDOR_AMD ? 2 : 1, gcnAsm, datasetHost, bfactor));
 
     return true;
 }
