@@ -20,6 +20,7 @@
 #include "backend/opencl/wrappers/OclLib.h"
 #include "backend/opencl/wrappers/OclError.h"
 #include "base/io/log/Log.h"
+#include "base/net/stratum/Job.h"
 #include "base/tools/Chrono.h"
 #include "crypto/rx/Rx.h"
 #include "crypto/rx/RxDataset.h"
