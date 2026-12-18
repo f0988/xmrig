@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  build-static:
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -83,5 +83,78 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: xmrig-linux-static-x64
+          path: build/xmrig
+          if-no-files-found: warn
+
+  build-opencl:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    env:
+      XMRIG_DEPS: ${{ github.workspace }}/scripts/deps
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Cache XMRig dependencies
+        id: deps-cache
+        uses: actions/cache@v6
+        with:
+          path: scripts/deps
+          key: xmrig-ubuntu-opencl-deps-${{ hashFiles('scripts/build*.sh') }}
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake automake libtool autoconf wget ca-certificates
+
+      - name: Build dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: |
+          chmod +x scripts/*.sh
+          cd scripts
+          sh build_deps.sh
+
+      - name: Cache CMake build directory
+        uses: actions/cache@v6
+        with:
+          path: build
+          key: xmrig-ubuntu-opencl-build-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**', 'scripts/build*.sh', '.github/workflows/build.yml') }}-deps-${{ steps.deps-cache.outputs.cache-hit }}
+
+      - name: Configure CMake
+        run: |
+          mkdir -p build
+          cd build
+          cmake .. \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DXMRIG_DEPS="${XMRIG_DEPS}" \
+            -DWITH_OPENCL=ON \
+            -DWITH_HWLOC=ON \
+            -DWITH_TLS=ON \
+            -DWITH_BENCHMARK=ON \
+            -DWITH_AVX2=OFF \
+            -DWITH_VAES=OFF \
+            -DXMRIG_TUNE=ivybridge
+
+      - name: Build
+        run: |
+          cd build
+          make -j"$(nproc 2>/dev/null || echo 2)"
+
+      - name: Verify build output
+        run: |
+          ls -lh build/xmrig
+          file build/xmrig
+          readelf -n build/xmrig || true
+          if readelf -n build/xmrig | grep -qE 'x86-64-v[34]|ISA level [34]'; then
+            echo "::error::build/xmrig requires x86-64-v3/v4"
+            exit 1
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: xmrig-linux-opencl-x64
           path: build/xmrig
           if-no-files-found: warn
