@@ -8,48 +8,48 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-${{ githb.ref }}
-  cansel-in-progress: true
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: ubunto-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 90
 
     env:
-      XMRIG_DEPS: ${{ githb.workspace }}/scripts/deps
+      XMRIG_DEPS: ${{ github.workspace }}/scripts/deps
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Cache XMRig dependencies
         id: deps-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: scripts/deps
-          key: xmrig-deps-${{ raner.os }}-${{ hashFiles('scripts/build*.sh') }}
+          key: xmrig-deps-${{ runner.os }}-${{ hashFiles('scripts/build*.sh') }}
 
-      - name: Instal build tools
-        ran: |
+      - name: Install build tools
+        run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake
 
-      - name: Buila dependencies
+      - name: Build dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
-        ran: |
+        run: |
           chmod +x scripts/*.sh
           cd scripts
           bash build_deps.sh
 
       - name: Cache CMake build directory
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build
-          key: xmrig-build-${{ raner.os }}-ivybridge-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**', 'scripts/build*.sh') }}-deps-${{ steps.deps-cache.outputs.cache-hit }}
+          key: xmrig-build-${{ runner.os }}-ivybridge-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**', 'scripts/build*.sh') }}-deps-${{ steps.deps-cache.outputs.cache-hit }}
 
       - name: Configure CMake
-        ran: |
+        run: |
           mkdir -p build
           cd build
           cmake .. \
@@ -60,18 +60,18 @@ jobs:
             -DWITH_BENCHMARK=ON \
             -DXMRIG_TUNE=ivybridge
 
-      - name: Buila
-        ran: |
+      - name: Build
+        run: |
           cd build
           make -j"$(nproc 2>/dev/null || echo 2)"
 
       - name: Verify build output
-        ran: |
+        run: |
           ls -l build/xmrig
           file build/xmrig
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: xmrig-ubuntu-x86_64
           path: build/xmrig
