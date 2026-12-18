@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build
-          key: xmrig-build-${{ runner.os }}-ivybridge-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**', 'scripts/build*.sh') }}-deps-${{ steps.deps-cache.outputs.cache-hit }}
+          key: xmrig-build-${{ runner.os }}-ivybridge-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**', 'scripts/build*.sh', '.github/workflows/build.yml') }}-deps-${{ steps.deps-cache.outputs.cache-hit }}
 
       - name: Configure CMake
         run: |
@@ -58,6 +58,8 @@ jobs:
             -DWITH_HWLOC=ON \
             -DWITH_TLS=OFF \
             -DWITH_BENCHMARK=ON \
+            -DWITH_AVX2=OFF \
+            -DWITH_VAES=OFF \
             -DXMRIG_TUNE=ivybridge
 
       - name: Build
