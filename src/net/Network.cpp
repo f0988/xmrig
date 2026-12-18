@@ -29,6 +29,7 @@
 #include "base/net/stratum/Client.h"
 #include "base/net/stratum/NetworkState.h"
 #include "base/net/stratum/SubmitResult.h"
+#include "base/kernel/interfaces/IStrategy.h"
 #include "base/tools/Chrono.h"
 #include "base/tools/Timer.h"
 #include "core/config/Config.h"
