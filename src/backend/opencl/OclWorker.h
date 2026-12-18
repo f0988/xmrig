@@ -27,6 +27,10 @@
 #include "net/JobResult.h"
 
 
+#include <memory>
+#include <vector>
+
+
 namespace xmrig {
 
 
@@ -53,12 +57,15 @@ protected:
     void start() override;
 
 private:
+    IOclRunner *createRunner(size_t id, const OclLaunchData &data);
     bool consumeJob();
     void storeStats(uint64_t ts);
 
     const Algorithm m_algorithm;
     const Miner *m_miner;
-    IOclRunner *m_runner = nullptr;
+    std::vector<IOclRunner *> m_runners;
+    std::vector<std::unique_ptr<OclLaunchData>> m_laneData;
+    std::vector<size_t> m_laneOffsets;
     OclSharedData &m_sharedData;
     WorkerJob<1> m_job;
 };

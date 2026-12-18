@@ -53,6 +53,7 @@
 namespace xmrig {
 
 static constexpr uint32_t kReserveCount = 32768;
+static constexpr uint64_t kYieldInterval = 1;
 
 
 #ifdef XMRIG_ALGO_CN_HEAVY
@@ -383,7 +384,11 @@ void xmrig::CpuWorker<N>::start()
             }
 
             if (m_yield) {
-                std::this_thread::yield();
+                const uint64_t now = Chrono::steadyMSecs();
+                if (now - m_lastYield >= kYieldInterval) {
+                    std::this_thread::yield();
+                    m_lastYield = now;
+                }
             }
         }
 
@@ -566,4 +571,3 @@ template class CpuWorker<5>;
 template class CpuWorker<8>;
 
 } // namespace xmrig
-

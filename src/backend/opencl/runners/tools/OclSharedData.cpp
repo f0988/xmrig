@@ -18,6 +18,7 @@
 
 #include "backend/opencl/runners/tools/OclSharedData.h"
 #include "backend/opencl/wrappers/OclLib.h"
+#include "backend/opencl/wrappers/OclError.h"
 #include "base/io/log/Log.h"
 #include "base/tools/Chrono.h"
 #include "crypto/rx/Rx.h"
@@ -190,5 +191,27 @@ void xmrig::OclSharedData::createDataset(cl_context ctx, const Job &job, bool ho
     else {
         m_dataset = OclLib::createBuffer(ctx, CL_MEM_READ_ONLY, RxDataset::maxSize(), nullptr, &ret);
     }
+}
+
+
+void xmrig::OclSharedData::uploadDataset(cl_command_queue queue, const Job &job)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+
+    if (!m_dataset) {
+        throw std::runtime_error("RandomX dataset is not available");
+    }
+
+    if (m_datasetSeed == job.seed()) {
+        return;
+    }
+
+    auto dataset = Rx::dataset(job, 0);
+    const cl_int ret = OclLib::enqueueWriteBuffer(queue, m_dataset, CL_TRUE, 0, RxDataset::maxSize(), dataset->raw(), 0, nullptr, nullptr);
+    if (ret != CL_SUCCESS) {
+        throw std::runtime_error(OclError::toString(ret));
+    }
+
+    m_datasetSeed = job.seed();
 }
 #endif

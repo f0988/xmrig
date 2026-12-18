@@ -27,7 +27,6 @@
 
 
 #include "backend/opencl/runners/OclBaseRunner.h"
-#include "base/tools/Buffer.h"
 
 
 namespace xmrig {
@@ -53,9 +52,11 @@ public:
 protected:
     size_t bufferSize() const override;
     void build() override;
+    void collect(uint32_t *hashOutput) override;
     void init() override;
     void run(uint32_t nonce, uint32_t nonce_offset, uint32_t *hashOutput) override;
     void set(const Job &job, uint8_t *blob) override;
+    void submit(uint32_t nonce, uint32_t nonce_offset) override;
 
 protected:
     virtual void execute(uint32_t iteration) = 0;
@@ -65,7 +66,6 @@ protected:
     Blake2bInitialHashKernel *m_blake2b_initial_hash              = nullptr;
     Blake2bInitialHashDoubleKernel *m_blake2b_initial_hash_double = nullptr;
     Blake2bInitialHashBigKernel* m_blake2b_initial_hash_big       = nullptr;
-    Buffer m_seed;
     cl_mem m_dataset                                              = nullptr;
     cl_mem m_entropy                                              = nullptr;
     cl_mem m_hashes                                               = nullptr;

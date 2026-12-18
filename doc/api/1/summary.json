@@ -12,7 +12,6 @@
     },
     "algo": "cryptonight",
     "hugepages": true,
-    "donate_level": 5,
     "hashrate": {
         "total": [
             296.24,

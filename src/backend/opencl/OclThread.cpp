@@ -91,6 +91,18 @@ xmrig::OclThread::OclThread(const rapidjson::Value &value)
 }
 
 
+xmrig::OclThread xmrig::OclThread::split(uint32_t parts) const
+{
+    OclThread out(*this);
+
+    if (parts > 1) {
+        out.setIntensity(m_intensity / parts);
+    }
+
+    return out;
+}
+
+
 bool xmrig::OclThread::isEqual(const OclThread &other) const
 {
     return other.m_threads.size() == m_threads.size() &&

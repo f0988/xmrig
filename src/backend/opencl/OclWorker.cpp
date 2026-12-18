@@ -40,6 +40,7 @@
 #endif
 
 #include <cassert>
+#include <stdexcept>
 #include <thread>
 
 
@@ -58,6 +59,38 @@ static inline void printError(size_t id, const char *error)
 }
 
 
+static uint32_t laneCount(const OclLaunchData &data)
+{
+    if (data.device.vendorId() == OCL_VENDOR_AMD || data.device.computeUnits() < 2) {
+        return 1;
+    }
+
+    const auto family = data.algorithm.family();
+    if (family != Algorithm::RANDOM_X && !data.algorithm.isCN()) {
+        return 1;
+    }
+
+    const uint32_t worksize = data.thread.worksize();
+    if (worksize == 0) {
+        return 1;
+    }
+
+    // RX kernels have reqd_work_group_size(64) and therefore need a multiple of 64.
+    // CN kernels use WORKSIZE (8 by default) as their work-group size.
+    const uint32_t unit = family == Algorithm::RANDOM_X ? 64U : worksize;
+    const uint32_t minIntensity = family == Algorithm::RANDOM_X ? 64U : (worksize * 2U);
+    const uint32_t intensity = data.thread.intensity();
+
+    for (uint32_t lanes = 4; lanes > 1; --lanes) {
+        if ((intensity % (lanes * unit)) == 0 && (intensity / lanes) >= minIntensity) {
+            return lanes;
+        }
+    }
+
+    return 1;
+}
+
+
 } // namespace xmrig
 
 
@@ -68,81 +101,90 @@ xmrig::OclWorker::OclWorker(size_t id, const OclLaunchData &data) :
     m_miner(data.miner),
     m_sharedData(OclSharedState::get(data.device.index()))
 {
-    switch (m_algorithm.family()) {
-    case Algorithm::RANDOM_X:
-#       ifdef XMRIG_ALGO_RANDOMX
-        if (data.thread.isAsm() && data.device.vendorId() == OCL_VENDOR_AMD) {
-            m_runner = new OclRxJitRunner(id, data);
-        }
-        else {
-            m_runner = new OclRxVmRunner(id, data);
-        }
-#       endif
-        break;
+    const uint32_t lanes = laneCount(data);
+    const OclThread thread = lanes > 1 ? data.thread.split(lanes) : data.thread;
 
-    case Algorithm::ARGON2:
-#       ifdef XMRIG_ALGO_ARGON2
-        m_runner = nullptr;
-#       endif
-        break;
-
-    case Algorithm::KAWPOW:
-#       ifdef XMRIG_ALGO_KAWPOW
-        m_runner = new OclKawPowRunner(id, data);
-#       endif
-        break;
-
-    default:
-        m_runner = new OclCnRunner(id, data);
-        break;
-    }
-
-    if (!m_runner) {
-        return;
+    m_laneData.reserve(lanes);
+    for (uint32_t i = 0; i < lanes; ++i) {
+        m_laneData.emplace_back(new OclLaunchData(data, thread));
     }
 
     try {
-        m_runner->init();
-        m_runner->build();
+        for (const auto &lane : m_laneData) {
+            IOclRunner *runner = createRunner(id, *lane);
+            if (!runner) {
+                if (m_algorithm.family() == Algorithm::ARGON2) {
+                    return;
+                }
+
+                throw std::runtime_error("OpenCL runner is not available for this algorithm");
+            }
+
+            m_runners.push_back(runner);
+            runner->init();
+            runner->build();
+        }
     }
     catch (std::exception &ex) {
         printError(id, ex.what());
 
-        delete m_runner;
-        m_runner = nullptr;
+        for (auto *runner : m_runners) {
+            delete runner;
+        }
+
+        m_runners.clear();
+        return;
+    }
+
+    m_laneOffsets.reserve(m_runners.size());
+    size_t offset = 0;
+    for (auto *runner : m_runners) {
+        m_laneOffsets.push_back(offset);
+        offset += runner->roundSize();
     }
 }
 
 
 xmrig::OclWorker::~OclWorker()
 {
-    delete m_runner;
+    for (auto *runner : m_runners) {
+        delete runner;
+    }
 }
 
 
 void xmrig::OclWorker::jobEarlyNotification(const Job &job)
 {
-    if (m_runner) {
-        m_runner->jobEarlyNotification(job);
+    for (auto *runner : m_runners) {
+        runner->jobEarlyNotification(job);
     }
 }
 
 
 bool xmrig::OclWorker::selfTest()
 {
-    return m_runner != nullptr;
+    return !m_runners.empty();
 }
 
 
 size_t xmrig::OclWorker::intensity() const
 {
-    return m_runner ? m_runner->roundSize() : 0;
+    size_t total = 0;
+    for (auto *runner : m_runners) {
+        total += runner->roundSize();
+    }
+
+    return total;
 }
 
 
 void xmrig::OclWorker::start()
 {
-    cl_uint results[0x100];
+    if (m_runners.empty()) {
+        return;
+    }
+
+    std::vector<cl_uint> results(m_runners.size() * 0x100);
 
     while (Nonce::sequence(Nonce::OPENCL) > 0) {
         if (!isReady()) {
@@ -170,7 +212,28 @@ void xmrig::OclWorker::start()
             const uint64_t t = Chrono::steadyMSecs();
 
             try {
-                m_runner->run(readUnaligned(m_job.nonce()), m_job.nonceOffset(), results);
+                if (m_runners.size() > 1) {
+                    const uint32_t nonce = readUnaligned(m_job.nonce());
+
+                    for (size_t i = 0; i < m_runners.size(); ++i) {
+                        m_runners[i]->submit(nonce + static_cast<uint32_t>(m_laneOffsets[i]), m_job.nonceOffset());
+                    }
+
+                    for (size_t i = 0; i < m_runners.size(); ++i) {
+                        cl_uint *result = &results[i * 0x100];
+                        m_runners[i]->collect(result);
+                        if (result[0xFF] > 0) {
+                            JobResults::submit(m_job.currentJob(), result, result[0xFF], m_deviceIndex);
+                        }
+                    }
+                }
+                else {
+                    cl_uint *result = results.data();
+                    m_runners[0]->run(readUnaligned(m_job.nonce()), m_job.nonceOffset(), result);
+                    if (result[0xFF] > 0) {
+                        JobResults::submit(m_job.currentJob(), result, result[0xFF], m_deviceIndex);
+                    }
+                }
             }
             catch (std::exception &ex) {
                 printError(id(), ex.what());
@@ -178,16 +241,11 @@ void xmrig::OclWorker::start()
                 return;
             }
 
-            if (results[0xFF] > 0) {
-                JobResults::submit(m_job.currentJob(), results, results[0xFF], m_deviceIndex);
-            }
-
             if (!Nonce::isOutdated(Nonce::OPENCL, m_job.sequence()) && !m_job.nextRound(1, intensity())) {
                 JobResults::done(m_job.currentJob());
             }
 
             storeStats(t);
-            std::this_thread::yield();
         }
 
         if (isReady() && !consumeJob()) {
@@ -206,7 +264,9 @@ bool xmrig::OclWorker::consumeJob()
     m_job.add(m_miner->job(), intensity(), Nonce::OPENCL);
 
     try {
-        m_runner->set(m_job.currentJob(), m_job.blob());
+        for (auto *runner : m_runners) {
+            runner->set(m_job.currentJob(), m_job.blob());
+        }
     }
     catch (std::exception &ex) {
         printError(id(), ex.what());
@@ -224,7 +284,9 @@ void xmrig::OclWorker::storeStats(uint64_t t)
         return;
     }
 
-    m_count += m_runner->processedHashes();
+    for (auto *runner : m_runners) {
+        m_count += runner->processedHashes();
+    }
     const uint64_t timeStamp = Chrono::steadyMSecs();
 
     m_hashrateData.addDataPoint(m_count, timeStamp);
@@ -232,4 +294,38 @@ void xmrig::OclWorker::storeStats(uint64_t t)
     m_sharedData.setRunTime(timeStamp - t);
 
     GpuWorker::storeStats();
+}
+
+
+xmrig::IOclRunner *xmrig::OclWorker::createRunner(size_t id, const OclLaunchData &data)
+{
+    switch (data.algorithm.family()) {
+    case Algorithm::RANDOM_X:
+#       ifdef XMRIG_ALGO_RANDOMX
+        if (data.thread.isAsm() && data.device.vendorId() == OCL_VENDOR_AMD) {
+            return new OclRxJitRunner(id, data);
+        }
+
+        return new OclRxVmRunner(id, data);
+#       else
+        return nullptr;
+#       endif
+
+    case Algorithm::ARGON2:
+#       ifdef XMRIG_ALGO_ARGON2
+        return nullptr;
+#       else
+        return nullptr;
+#       endif
+
+    case Algorithm::KAWPOW:
+#       ifdef XMRIG_ALGO_KAWPOW
+        return new OclKawPowRunner(id, data);
+#       else
+        return nullptr;
+#       endif
+
+    default:
+        return new OclCnRunner(id, data);
+    }
 }

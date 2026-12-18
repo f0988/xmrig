@@ -87,7 +87,20 @@ xmrig::OclRxBaseRunner::~OclRxBaseRunner()
 }
 
 
+void xmrig::OclRxBaseRunner::collect(uint32_t *hashOutput)
+{
+    finalize(hashOutput);
+}
+
+
 void xmrig::OclRxBaseRunner::run(uint32_t nonce, uint32_t nonce_offset, uint32_t *hashOutput)
+{
+    submit(nonce, nonce_offset);
+    collect(hashOutput);
+}
+
+
+void xmrig::OclRxBaseRunner::submit(uint32_t nonce, uint32_t nonce_offset)
 {
     static const uint32_t zero = 0;
 
@@ -134,20 +147,13 @@ void xmrig::OclRxBaseRunner::run(uint32_t nonce, uint32_t nonce_offset, uint32_t
     }
 
     m_find_shares->enqueue(m_queue, m_intensity);
-
-    finalize(hashOutput);
-
-    OclLib::finish(m_queue);
 }
 
 
 void xmrig::OclRxBaseRunner::set(const Job &job, uint8_t *blob)
 {
-    if (!data().thread.isDatasetHost() && m_seed != job.seed()) {
-        m_seed = job.seed();
-
-        auto dataset = Rx::dataset(job, 0);
-        enqueueWriteBuffer(m_dataset, CL_TRUE, 0, RxDataset::maxSize(), dataset->raw());
+    if (!data().thread.isDatasetHost()) {
+        OclSharedState::get(data().device.index()).uploadDataset(m_queue, job);
     }
 
     if (job.size() < Job::kMaxBlobSize) {

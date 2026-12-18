@@ -87,7 +87,20 @@ size_t xmrig::OclCnRunner::bufferSize() const
 }
 
 
-void xmrig::OclCnRunner::run(uint32_t nonce, uint32_t /*nonce_offset*/, uint32_t *hashOutput)
+void xmrig::OclCnRunner::collect(uint32_t *hashOutput)
+{
+    finalize(hashOutput);
+}
+
+
+void xmrig::OclCnRunner::run(uint32_t nonce, uint32_t nonce_offset, uint32_t *hashOutput)
+{
+    submit(nonce, nonce_offset);
+    collect(hashOutput);
+}
+
+
+void xmrig::OclCnRunner::submit(uint32_t nonce, uint32_t /*nonce_offset*/)
 {
     static const cl_uint zero = 0;
 
@@ -109,8 +122,6 @@ void xmrig::OclCnRunner::run(uint32_t nonce, uint32_t /*nonce_offset*/, uint32_t
     for (auto kernel : m_branchKernels) {
         kernel->enqueue(m_queue, nonce, g_thd, w_size);
     }
-
-    finalize(hashOutput);
 }
 
 

@@ -54,7 +54,7 @@ private:
     void setDevicesHint(const char *devicesHint);
 
     bool m_cache         = true;
-    bool m_enabled       = false;
+    bool m_enabled       = true;
     bool m_shouldSave    = false;
     std::vector<uint32_t> m_devicesHint;
     String m_loader;
@@ -65,6 +65,7 @@ private:
 
     String m_platformVendor;
     uint32_t m_platformIndex = 0;
+    bool m_platformAuto      = true;
 #   endif
 
 #   ifdef XMRIG_FEATURE_ADL

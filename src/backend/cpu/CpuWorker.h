@@ -93,6 +93,7 @@ private:
     const Miner *m_miner;
     const size_t m_threads;
     cryptonight_ctx *m_ctx[N];
+    uint64_t m_lastYield    = 0;
     VirtualMemory *m_memory = nullptr;
     WorkerJob<N> m_job;
 

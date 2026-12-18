@@ -82,13 +82,73 @@ static inline void cpuid(uint32_t level, int32_t output[4])
 }
 
 
+static inline void cpuid_count(uint32_t level, uint32_t subleaf, int32_t output[4])
+{
+    memset(output, 0, sizeof(int32_t) * 4);
+
+#   ifdef _MSC_VER
+    __cpuidex(output, static_cast<int>(level), static_cast<int>(subleaf));
+#   else
+    __cpuid_count(level, subleaf, output[0], output[1], output[2], output[3]);
+#   endif
+}
+
+
+static inline uint32_t max_cpuid_leaf(bool extended)
+{
+    static const uint32_t basic    = []() {
+        int32_t output[4] = { 0 };
+        cpuid(VENDOR_ID, output);
+        return static_cast<uint32_t>(output[EAX_Reg]);
+    }();
+    static const uint32_t extended_max = []() {
+        int32_t output[4] = { 0 };
+        cpuid(0x80000000, output);
+        return static_cast<uint32_t>(output[EAX_Reg]);
+    }();
+
+    return extended ? extended_max : basic;
+}
+
+
+static size_t cpu_l3_cache_size()
+{
+    if (max_cpuid_leaf(false) < 4) {
+        return 0;
+    }
+
+    size_t size = 0;
+
+    for (uint32_t subleaf = 0; subleaf < 16; ++subleaf) {
+        int32_t data[4] = { 0 };
+        cpuid_count(4, subleaf, data);
+
+        const uint32_t type = static_cast<uint32_t>(data[EAX_Reg]) & 0x1FU;
+        if (type == 0) {
+            break;
+        }
+
+        if (type != 3 || (((static_cast<uint32_t>(data[EAX_Reg]) >> 5) & 0x7U) != 3)) {
+            continue;
+        }
+
+        const size_t line       = (static_cast<uint32_t>(data[EBX_Reg]) & 0xFFFU) + 1;
+        const size_t partitions = ((static_cast<uint32_t>(data[EBX_Reg]) >> 12) & 0x3FFU) + 1;
+        const size_t ways       = ((static_cast<uint32_t>(data[EBX_Reg]) >> 22) & 0x3FFU) + 1;
+        const size_t sets       = static_cast<uint32_t>(data[ECX_Reg]) + 1;
+
+        size = std::max(size, line * partitions * ways * sets);
+    }
+
+    return size;
+}
+
+
 static void cpu_brand_string(char out[64 + 6]) {
     int32_t cpu_info[4] = { 0 };
     char buf[64]        = { 0 };
 
-    cpuid(VENDOR_ID, cpu_info);
-
-    if (cpu_info[EAX_Reg] >= 4) {
+    if (max_cpuid_leaf(true) >= 0x80000004U) {
         for (uint32_t i = 0; i < 4; i++) {
             cpuid(0x80000002 + i, cpu_info);
             memcpy(buf + (i * 16), cpu_info, sizeof(cpu_info));
@@ -114,6 +174,12 @@ static void cpu_brand_string(char out[64 + 6]) {
 
 static inline bool has_feature(uint32_t level, uint32_t reg, int32_t bit)
 {
+    const bool extended = level >= 0x80000000U;
+
+    if (level > max_cpuid_leaf(extended)) {
+        return false;
+    }
+
     int32_t cpu_info[4] = { 0 };
     cpuid(level, cpu_info);
 
@@ -146,7 +212,7 @@ static inline bool has_osxsave()    { return has_feature(PROCESSOR_INFO,        
 static inline bool has_aes_ni()     { return has_feature(PROCESSOR_INFO,        ECX_Reg, 1 << 25); }
 static inline bool has_avx()        { return has_feature(PROCESSOR_INFO,        ECX_Reg, 1 << 28) && has_osxsave() && has_xcr_avx(); }
 static inline bool has_avx2()       { return has_feature(EXTENDED_FEATURES,     EBX_Reg, 1 << 5) && has_osxsave() && has_xcr_avx(); }
-static inline bool has_vaes()       { return has_feature(EXTENDED_FEATURES,     ECX_Reg, 1 << 9) && has_osxsave() && has_xcr_avx(); }
+static inline bool has_vaes()       { return has_avx2() && has_feature(EXTENDED_FEATURES, ECX_Reg, 1 << 9); }
 static inline bool has_avx512f()    { return has_feature(EXTENDED_FEATURES,     EBX_Reg, 1 << 16) && has_osxsave() && has_xcr_avx512(); }
 static inline bool has_bmi2()       { return has_feature(EXTENDED_FEATURES,     EBX_Reg, 1 << 8); }
 static inline bool has_pdpe1gb()    { return has_feature(PROCESSOR_EXT_INFO,    EDX_Reg, 1 << 26); }
@@ -178,6 +244,7 @@ int cpu_flags_has_xop()     { return xmrig::has_xop(); }
 
 
 xmrig::BasicCpuInfo::BasicCpuInfo() :
+    m_l3(cpu_l3_cache_size()),
     m_threads(std::thread::hardware_concurrency())
 {
     cpu_brand_string(m_brand);
@@ -363,6 +430,11 @@ xmrig::CpuThreads xmrig::BasicCpuInfo::threads(const Algorithm &algorithm, uint3
             return count;
         }
 
+        if (m_l3 > 0 && algorithm.l3() > 0) {
+            const size_t cacheHashes = (m_l3 + algorithm.l3() / 2) / algorithm.l3();
+            return CpuThreads(std::max<size_t>(std::min(cacheHashes, count), 1), 1);
+        }
+
         return std::max<size_t>(count / 2, 1);
     }
 #   endif
@@ -378,6 +450,11 @@ xmrig::CpuThreads xmrig::BasicCpuInfo::threads(const Algorithm &algorithm, uint3
         return CpuThreads(std::max<size_t>(count / 2, 1), 8);
     }
 #   endif
+
+    if (m_l3 > 0 && algorithm.l3() > 0) {
+        const size_t cacheHashes = (m_l3 + algorithm.l3() / 2) / algorithm.l3();
+        return CpuThreads(std::max<size_t>(std::min(cacheHashes, count), 1), 1);
+    }
 
     return CpuThreads(std::max<size_t>(count / 2, 1), 1);
 }

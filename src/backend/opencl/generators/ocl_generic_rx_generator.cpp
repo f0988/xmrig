@@ -29,6 +29,7 @@
 #include "base/crypto/Algorithm.h"
 #include "crypto/randomx/randomx.h"
 #include "crypto/rx/RxAlgo.h"
+#include "crypto/rx/RxDataset.h"
 
 
 namespace xmrig {
@@ -78,17 +79,30 @@ bool ocl_generic_rx_generator(const OclDevice &device, const Algorithm &algorith
 
     // Must have space for dataset, scratchpads and 128 MB of free memory
     const uint32_t dataset_mem = config->DatasetBaseSize + config->DatasetExtraSize + (128U << 20);
+    const size_t maxMem        = device.maxMemAllocSize();
+
+    // The dataset buffer is allocated even when it stays on the host.
+    if (maxMem < RxDataset::maxSize()) {
+        return false;
+    }
 
     // Use dataset on host if not enough memory
-    bool datasetHost = (mem < dataset_mem);
+    bool datasetHost = (mem < dataset_mem) || (maxMem < dataset_mem);
 
-    // Each thread uses 1 scratchpad plus a few small buffers on GPU
-    const uint32_t per_thread_mem = config->ScratchpadL3_Size + 32768;
+    // Each runner has one buffer containing the scratchpad and all RX state buffers.
+    // The VM path (used by non-AMD devices) also needs 2560 bytes of VM state per hash.
+    const size_t per_intensity_mem = config->ScratchpadL3_Size + 64 + 64 + (128 + 2560) + sizeof(uint32_t) + (gcnAsm ? 0 : 2560);
+    const size_t per_thread_mem    = per_intensity_mem + 32768;
 
     uint32_t intensity = static_cast<uint32_t>((mem - (datasetHost ? 0 : dataset_mem)) / per_thread_mem / 2);
+    const size_t maxByAlloc = maxMem > per_thread_mem ? (maxMem - per_thread_mem) / per_thread_mem : 0;
+
+    if (intensity > maxByAlloc) {
+        intensity = static_cast<uint32_t>(maxByAlloc);
+    }
 
     // Too high intensity makes hashrate worse
-    const uint32_t intensityCoeff = isNavi ? 64 : 16;
+    const uint32_t intensityCoeff = isNavi ? 64 : (device.vendorId() == OCL_VENDOR_INTEL ? 32 : 16);
     if (intensity > device.computeUnits() * intensityCoeff) {
         intensity = device.computeUnits() * intensityCoeff;
     }
@@ -100,13 +114,21 @@ bool ocl_generic_rx_generator(const OclDevice &device, const Algorithm &algorith
         datasetHost = true;
         intensity = static_cast<uint32_t>(mem / per_thread_mem / 2);
         intensity -= intensity % 64;
+
+        if (intensity > maxByAlloc) {
+            intensity = static_cast<uint32_t>(maxByAlloc);
+        }
     }
 
     if (!intensity) {
         return false;
     }
 
-    threads.add(OclThread(device.index(), intensity, 8, device.vendorId() == OCL_VENDOR_AMD ? 2 : 1, gcnAsm, datasetHost, 6));
+    const uint32_t worksize  = 8;
+    const uint32_t bfactor   = device.vendorId() == OCL_VENDOR_AMD ? 6 : 4;
+    const OclThread thread(device.index(), intensity, worksize, device.vendorId() == OCL_VENDOR_AMD ? 2 : 1, gcnAsm, datasetHost, bfactor);
+
+    threads.add(thread);
 
     return true;
 }

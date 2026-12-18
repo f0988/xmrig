@@ -15,6 +15,15 @@ endif()
 
 include(CheckSymbolExists)
 
+if (XMRIG_TUNE)
+    if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -mtune=${XMRIG_TUNE}")
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mtune=${XMRIG_TUNE}")
+    else()
+        message(WARNING "XMRIG_TUNE is only supported for x86_64 GCC/Clang builds, ignoring '${XMRIG_TUNE}'")
+    endif()
+endif()
+
 if (CMAKE_CXX_COMPILER_ID MATCHES GNU)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wno-strict-aliasing")
     set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -Ofast")

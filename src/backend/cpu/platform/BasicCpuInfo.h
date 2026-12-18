@@ -59,7 +59,7 @@ protected:
     inline MsrMod msrMod() const override                       { return m_msrMod; }
     inline size_t cores() const override                        { return 0; }
     inline size_t L2() const override                           { return 0; }
-    inline size_t L3() const override                           { return 0; }
+    inline size_t L3() const override                           { return m_l3; }
     inline size_t nodes() const override                        { return 0; }
     inline size_t packages() const override                     { return 1; }
     inline size_t threads() const override                      { return m_threads; }
@@ -76,6 +76,7 @@ protected:
     Arch m_arch             = ARCH_UNKNOWN;
     bool m_jccErratum       = false;
     char m_brand[64 + 6]{};
+    size_t m_l3             = 0;
     size_t m_threads        = 0;
     std::vector<int32_t> m_units;
     Vendor m_vendor         = VENDOR_UNKNOWN;

@@ -75,7 +75,30 @@ OclKawPowRunner::~OclKawPowRunner()
 }
 
 
-void OclKawPowRunner::run(uint32_t nonce, uint32_t /*nonce_offset*/, uint32_t *hashOutput)
+void OclKawPowRunner::collect(uint32_t *hashOutput)
+{
+    uint32_t output[16] = {};
+    enqueueReadBuffer(m_output, CL_TRUE, 0, sizeof(output), output);
+
+    m_skippedHashes = m_stopData[1] * m_workGroupSize;
+
+    if (output[0] > 15) {
+        output[0] = 15;
+    }
+
+    hashOutput[0xFF] = output[0];
+    memcpy(hashOutput, output + 1, output[0] * sizeof(uint32_t));
+}
+
+
+void OclKawPowRunner::run(uint32_t nonce, uint32_t nonce_offset, uint32_t *hashOutput)
+{
+    submit(nonce, nonce_offset);
+    collect(hashOutput);
+}
+
+
+void OclKawPowRunner::submit(uint32_t nonce, uint32_t /*nonce_offset*/)
 {
     const size_t local_work_size = m_workGroupSize;
     const size_t global_work_offset = nonce;
@@ -97,20 +120,7 @@ void OclKawPowRunner::run(uint32_t nonce, uint32_t /*nonce_offset*/, uint32_t *h
         throw std::runtime_error(OclError::toString(ret));
     }
 
-    uint32_t stop[2] = {};
-    enqueueReadBuffer(m_stop, CL_FALSE, 0, sizeof(stop), stop);
-
-    uint32_t output[16] = {};
-    enqueueReadBuffer(m_output, CL_TRUE, 0, sizeof(output), output);
-
-    m_skippedHashes = stop[1] * m_workGroupSize;
-
-    if (output[0] > 15) {
-        output[0] = 15;
-    }
-
-    hashOutput[0xFF] = output[0];
-    memcpy(hashOutput, output + 1, output[0] * sizeof(uint32_t));
+    enqueueReadBuffer(m_stop, CL_FALSE, 0, sizeof(m_stopData), m_stopData);
 }
 
 

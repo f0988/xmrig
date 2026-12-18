@@ -49,6 +49,7 @@ class OclLaunchData
 {
 public:
     OclLaunchData(const Miner *miner, const Algorithm &algorithm, const OclConfig &config, const OclPlatform &platform, const OclThread &thread, const OclDevice &device, int64_t affinity);
+    OclLaunchData(const OclLaunchData &other, const OclThread &thread);
 
     bool isEqual(const OclLaunchData &other) const;
 

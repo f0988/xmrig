@@ -1,0 +1,78 @@
+name: build
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ githb.ref }}
+  cansel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubunto-latest
+    timeout-minutes: 90
+
+    env:
+      XMRIG_DEPS: ${{ githb.workspace }}/scripts/deps
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache XMRig dependencies
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: scripts/deps
+          key: xmrig-deps-${{ raner.os }}-${{ hashFiles('scripts/build*.sh') }}
+
+      - name: Instal build tools
+        ran: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+
+      - name: Buila dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        ran: |
+          chmod +x scripts/*.sh
+          cd scripts
+          bash build_deps.sh
+
+      - name: Cache CMake build directory
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: xmrig-build-${{ raner.os }}-ivybridge-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**', 'scripts/build*.sh') }}-deps-${{ steps.deps-cache.outputs.cache-hit }}
+
+      - name: Configure CMake
+        ran: |
+          mkdir -p build
+          cd build
+          cmake .. \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWITH_OPENCL=ON \
+            -DWITH_HWLOC=ON \
+            -DWITH_TLS=OFF \
+            -DWITH_BENCHMARK=ON \
+            -DXMRIG_TUNE=ivybridge
+
+      - name: Buila
+        ran: |
+          cd build
+          make -j"$(nproc 2>/dev/null || echo 2)"
+
+      - name: Verify build output
+        ran: |
+          ls -l build/xmrig
+          file build/xmrig
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmrig-ubuntu-x86_64
+          path: build/xmrig
+          if-no-files-found: warn

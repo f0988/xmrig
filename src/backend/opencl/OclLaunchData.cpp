@@ -41,6 +41,20 @@ xmrig::OclLaunchData::OclLaunchData(const Miner *miner, const Algorithm &algorit
 }
 
 
+xmrig::OclLaunchData::OclLaunchData(const OclLaunchData &other, const OclThread &thread) :
+    ctx(other.ctx),
+    algorithm(other.algorithm),
+    cache(other.cache),
+    affinity(other.affinity),
+    miner(other.miner),
+    device(other.device),
+    platform(other.platform),
+    thread(thread),
+    benchSize(other.benchSize)
+{
+}
+
+
 bool xmrig::OclLaunchData::isEqual(const OclLaunchData &other) const
 {
     return (other.algorithm == algorithm &&

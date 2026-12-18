@@ -76,14 +76,19 @@ xmrig::VirtualMemory::VirtualMemory(size_t size, bool hugePages, bool oneGbPages
 
     m_scratchpad = static_cast<uint8_t*>(_mm_malloc(m_size, alignSize));
 
-    // Huge pages failed to allocate, but try to enable transparent huge pages for the range
-    if (alignSize >= kDefaultHugePageSize) {
-        if (m_scratchpad) {
-            adviseLargePages(m_scratchpad, m_size);
+    // Huge pages failed to allocate, but try to enable transparent huge pages for the range.
+    // The fallback allocation is not necessarily 2 MiB aligned, so advise only the aligned
+    // interior; MADV_COLLAPSE requires huge-page aligned start and length.
+    if (m_scratchpad) {
+        const uintptr_t begin = (reinterpret_cast<uintptr_t>(m_scratchpad) + kDefaultHugePageSize - 1) & ~(static_cast<uintptr_t>(kDefaultHugePageSize) - 1);
+        const uintptr_t end   = (reinterpret_cast<uintptr_t>(m_scratchpad) + m_size) & ~(static_cast<uintptr_t>(kDefaultHugePageSize) - 1);
+
+        if (end > begin) {
+            adviseLargePages(reinterpret_cast<void *>(begin), end - begin);
         }
-        else {
-            m_scratchpad = static_cast<uint8_t*>(_mm_malloc(m_size, 64));
-        }
+    }
+    else {
+        m_scratchpad = static_cast<uint8_t*>(_mm_malloc(m_size, 64));
     }
 }
 

@@ -57,6 +57,10 @@ static inline uint32_t getPossibleIntensity(const OclDevice &device, const Algor
 {
     const uint32_t maxThreads   = getMaxThreads(device, algorithm);
     const size_t minFreeMem     = (maxThreads == 40000U ? 512U : 128U) * oneMiB;
+    if (device.freeMemSize() <= minFreeMem) {
+        return 0;
+    }
+
     const size_t availableMem   = device.freeMemSize() - minFreeMem;
     const size_t perThread      = algorithm.l3() + 224U;
     const auto maxIntensity     = static_cast<uint32_t>(availableMem / perThread);
@@ -112,8 +116,10 @@ bool ocl_generic_cn_generator(const OclDevice &device, const Algorithm &algorith
     }
 
     const uint32_t threadCount = (device.vendorId() == OCL_VENDOR_AMD && (device.globalMemSize() - intensity * 2 * algorithm.l3()) > 128 * oneMiB) ? 2 : 1;
+    const uint32_t worksize    = 8;
+    const OclThread thread(device.index(), intensity, worksize, getStridedIndex(device, algorithm), 2, threadCount, 8);
 
-    threads.add(OclThread(device.index(), intensity, 8, getStridedIndex(device, algorithm), 2, threadCount, 8));
+    threads.add(thread);
 
     return true;
 }

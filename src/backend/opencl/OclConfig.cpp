@@ -25,6 +25,9 @@
 #include "base/io/log/Log.h"
 
 
+#include <cstring>
+
+
 namespace xmrig {
 
 
@@ -51,11 +54,7 @@ extern template class Threads<OclThreads>;
 } // namespace xmrig
 
 
-#ifndef XMRIG_OS_APPLE
-xmrig::OclConfig::OclConfig() : m_platformVendor(kAMD) {}
-#else
 xmrig::OclConfig::OclConfig() = default;
-#endif
 
 
 xmrig::OclPlatform xmrig::OclConfig::platform() const
@@ -70,28 +69,55 @@ xmrig::OclPlatform xmrig::OclConfig::platform() const
         String search;
         String vendor = m_platformVendor;
         vendor.toUpper();
+        OclVendor deviceVendor = OCL_VENDOR_UNKNOWN;
 
         if (vendor == kAMD) {
             search = "Advanced Micro Devices";
+            deviceVendor = OCL_VENDOR_AMD;
         }
         else if (vendor == kNVIDIA) {
             search = kNVIDIA;
+            deviceVendor = OCL_VENDOR_NVIDIA;
         }
         else if (vendor == kINTEL) {
             search = "Intel";
+            deviceVendor = OCL_VENDOR_INTEL;
         }
         else {
             search = m_platformVendor;
         }
 
         for (const auto &platform : platforms) {
-            if (platform.vendor().contains(search)) {
+            if (platform.vendor().contains(search) || platform.name().contains(search)) {
                 return platform;
             }
         }
+
+        if (deviceVendor != OCL_VENDOR_UNKNOWN) {
+            for (const auto &platform : platforms) {
+                for (const auto &device : platform.devices()) {
+                    if (device.vendorId() == deviceVendor) {
+                        return platform;
+                    }
+                }
+            }
+        }
     }
-    else if (m_platformIndex < platforms.size()) {
-        return platforms[m_platformIndex];
+    else if (!m_platformAuto) {
+        if (m_platformIndex < platforms.size()) {
+            return platforms[m_platformIndex];
+        }
+
+        return {};
+    }
+    else {
+        for (const auto &platform : platforms) {
+            if (!platform.devices().empty()) {
+                return platform;
+            }
+        }
+
+        return platforms[0];
     }
 
     return {};
@@ -113,7 +139,12 @@ rapidjson::Value xmrig::OclConfig::toJSON(rapidjson::Document &doc) const
     obj.AddMember(StringRef(kLoader),   m_loader.toJSON(), allocator);
 
 #   ifndef XMRIG_OS_APPLE
-    obj.AddMember(StringRef(kPlatform), m_platformVendor.isEmpty() ? Value(m_platformIndex) : m_platformVendor.toJSON(), allocator);
+    if (m_platformAuto) {
+        obj.AddMember(StringRef(kPlatform), Value("auto", allocator), allocator);
+    }
+    else {
+        obj.AddMember(StringRef(kPlatform), m_platformVendor.isEmpty() ? Value(m_platformIndex) : m_platformVendor.toJSON(), allocator);
+    }
 #   endif
 
 #   ifdef XMRIG_FEATURE_ADL
@@ -239,11 +270,20 @@ void xmrig::OclConfig::setDevicesHint(const char *devicesHint)
 void xmrig::OclConfig::setPlatform(const rapidjson::Value &platform)
 {
     if (platform.IsString()) {
-        m_platformVendor = platform.GetString();
+        if (strcmp(platform.GetString(), "auto") == 0) {
+            m_platformVendor = nullptr;
+            m_platformIndex  = 0;
+            m_platformAuto   = true;
+        }
+        else {
+            m_platformVendor = platform.GetString();
+            m_platformAuto   = false;
+        }
     }
     else if (platform.IsUint()) {
         m_platformVendor = nullptr;
         m_platformIndex  = platform.GetUint();
+        m_platformAuto   = false;
     }
 }
 #endif

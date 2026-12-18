@@ -40,8 +40,10 @@ public:
     ~OclKawPowRunner() override;
 
 protected:
+    void collect(uint32_t *hashOutput) override;
     void run(uint32_t nonce, uint32_t nonce_offset, uint32_t *hashOutput) override;
     void set(const Job &job, uint8_t *blob) override;
+    void submit(uint32_t nonce, uint32_t nonce_offset) override;
     void build() override;
     void init() override;
     void jobEarlyNotification(const Job& job) override;
@@ -70,6 +72,7 @@ private:
 
     cl_command_queue m_controlQueue = nullptr;
     cl_mem m_stop = nullptr;
+    uint32_t m_stopData[2] = {};
 };
 
 

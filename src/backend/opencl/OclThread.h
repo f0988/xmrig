@@ -92,6 +92,7 @@ public:
     inline bool operator!=(const OclThread &other) const    { return !isEqual(other); }
     inline bool operator==(const OclThread &other) const    { return isEqual(other); }
 
+    OclThread split(uint32_t parts) const;
     bool isEqual(const OclThread &other) const;
     rapidjson::Value toJSON(rapidjson::Document &doc) const;
 

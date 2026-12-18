@@ -20,12 +20,16 @@
 #define XMRIG_OCLSHAREDDATA_H
 
 
+#include "base/tools/Buffer.h"
+
+
 #include <memory>
 #include <mutex>
 
 
 using cl_context = struct _cl_context *;
 using cl_mem     = struct _cl_mem *;
+using cl_command_queue = struct _cl_command_queue *;
 
 
 namespace xmrig {
@@ -53,6 +57,7 @@ public:
 #   ifdef XMRIG_ALGO_RANDOMX
     cl_mem dataset() const;
     void createDataset(cl_context ctx, const Job &job, bool host);
+    void uploadDataset(cl_command_queue queue, const Job &job);
 #   endif
 
 private:
@@ -67,6 +72,7 @@ private:
 
 #   ifdef XMRIG_ALGO_RANDOMX
     cl_mem m_dataset          = nullptr;
+    Buffer m_datasetSeed;
 #   endif
 };
 
