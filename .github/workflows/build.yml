@@ -67,12 +67,12 @@ jobs:
 
       - name: Verify build output
         run: |
-          ls -l build/xmrig
-          file build/xmrig
+          ls -l build/xmrig-notls
+          file build/xmrig-notls
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: xmrig-ubuntu-x86_64
-          path: build/xmrig
+          path: build/xmrig-notls
           if-no-files-found: warn
