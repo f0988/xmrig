@@ -14,10 +14,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-
-    env:
-      XMRIG_DEPS: ${{ github.workspace }}/scripts/deps
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -28,53 +25,63 @@ jobs:
         uses: actions/cache@v6
         with:
           path: scripts/deps
-          key: xmrig-deps-${{ runner.os }}-${{ hashFiles('scripts/build*.sh') }}
-
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake
-
-      - name: Build dependencies
-        if: steps.deps-cache.outputs.cache-hit != 'true'
-        run: |
-          chmod +x scripts/*.sh
-          cd scripts
-          bash build_deps.sh
+          key: xmrig-alpine-deps-${{ hashFiles('scripts/build*.sh') }}
 
       - name: Cache CMake build directory
         uses: actions/cache@v6
         with:
           path: build
-          key: xmrig-build-${{ runner.os }}-ivybridge-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**', 'scripts/build*.sh', '.github/workflows/build.yml') }}-deps-${{ steps.deps-cache.outputs.cache-hit }}
+          key: xmrig-alpine-static-build-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**', 'scripts/build*.sh', '.github/workflows/build.yml') }}-deps-${{ steps.deps-cache.outputs.cache-hit }}
 
-      - name: Configure CMake
+      - name: Build dependencies and XMRig
         run: |
-          mkdir -p build
-          cd build
-          cmake .. \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DWITH_OPENCL=ON \
-            -DWITH_HWLOC=ON \
-            -DWITH_TLS=OFF \
-            -DWITH_BENCHMARK=ON \
-            -DWITH_AVX2=OFF \
-            -DWITH_VAES=OFF \
-            -DXMRIG_TUNE=ivybridge
+          docker run --rm \
+            -v "${{ github.workspace }}:/src" \
+            -w /src \
+            alpine:3.20 \
+            sh -c '
+              set -eu
+              apk add --no-cache \
+                build-base cmake automake libtool autoconf \
+                linux-headers ca-certificates wget perl
 
-      - name: Build
-        run: |
-          cd build
-          make -j"$(nproc 2>/dev/null || echo 2)"
+              if [ ! -f scripts/deps/lib/libuv.a ] || \
+                 [ ! -f scripts/deps/lib/libhwloc.a ] || \
+                 [ ! -f scripts/deps/lib/libssl.a ] || \
+                 [ ! -f scripts/deps/lib/libcrypto.a ]; then
+                chmod +x scripts/*.sh
+                (cd scripts && sh build_deps.sh)
+              fi
+
+              mkdir -p build
+              cd build
+              cmake .. \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DXMRIG_DEPS=/src/scripts/deps \
+                -DBUILD_STATIC=ON \
+                -DWITH_TLS=ON \
+                -DWITH_OPENCL=OFF \
+                -DWITH_CUDA=OFF \
+                -DWITH_HWLOC=ON \
+                -DWITH_BENCHMARK=ON \
+                -DWITH_AVX2=OFF \
+                -DWITH_VAES=OFF \
+                -DXMRIG_TUNE=ivybridge
+              make -j"$(nproc 2>/dev/null || echo 2)"
+            '
 
       - name: Verify build output
         run: |
-          ls -l build/xmrig-notls
-          file build/xmrig-notls
+          ls -lh build/xmrig
+          file build/xmrig
+          if readelf -l build/xmrig | grep -q INTERP; then
+            echo "::error::build/xmrig has a dynamic interpreter"
+            exit 1
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: xmrig-ubuntu-x86_64
-          path: build/xmrig-notls
+          name: xmrig-linux-static-x64
+          path: build/xmrig
           if-no-files-found: warn
